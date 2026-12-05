@@ -165,7 +165,10 @@ static void load_interfaces(void)
         char a[20], b[20] = "";
         unsigned long m = 0;
         const char *bc = strstr(line, "broadcast ");
-        if (sscanf(line, " inet %19s netmask %lx", a, &m) != 2 || !strncmp(a, "127.", 4)) continue;
+        /* car 2026-12-05: the address on the ENET cable is an alias ("inet alias 10.42.0.239"), and the gateway is there */
+        if (sscanf(line, " inet %19s netmask %lx", a, &m) != 2 && sscanf(line, " inet alias %19s netmask %lx", a, &m) != 2)
+            continue;
+        if (!strncmp(a, "127.", 4)) continue;
         if (bc) sscanf(bc + 10, "%19s", b);
         if (!b[0]) {   /* no broadcast in ifconfig: the directed one from address and netmask */
             struct in_addr in;
