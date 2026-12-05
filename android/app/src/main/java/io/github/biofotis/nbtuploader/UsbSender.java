@@ -22,9 +22,11 @@ final class UsbSender {
             throws IOException {
         ParcelFileDescriptor fd = usb.openAccessory(accessory);
         if (fd == null) throw new IOException("Could not open the USB connection to the head unit");
+        log.line("USB opened, saying hello to the car ...");
         try (FileInputStream in = new FileInputStream(fd.getFileDescriptor());
              FileOutputStream out = new FileOutputStream(fd.getFileDescriptor())) {
             out.write(("NBTUPD1 " + tag + "\n").getBytes(StandardCharsets.US_ASCII));
+            log.line("Connected to the car, waiting for it to ask for files ...");
             byte[] buf = new byte[CHUNK];
             StringBuilder pending = new StringBuilder();
             while (true) {

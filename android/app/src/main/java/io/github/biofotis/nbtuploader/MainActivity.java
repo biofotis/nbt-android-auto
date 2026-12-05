@@ -102,7 +102,9 @@ public class MainActivity extends Activity {
             UsbAccessory[] list = usb.getAccessoryList();
             if (list != null) for (UsbAccessory x : list) if ("NbtUpdater".equals(x.getModel())) a = x;
         }
-        if (a == null || !"NbtUpdater".equals(a.getModel())) return;
+        if (a == null) return;
+        line("USB: " + a.getManufacturer() + " " + a.getModel() + ", allowed: " + usb.hasPermission(a));
+        if (!"NbtUpdater".equals(a.getModel())) return;
         if (usb.hasPermission(a)) {
             install(a);
         } else {
