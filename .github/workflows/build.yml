@@ -138,7 +138,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           tag="v$VERSION"
-          (cd release && sha256sum * > SHA256SUMS.txt)
+          (cd release && sha256sum -- * > SHA256SUMS.txt)
           if [ "$GITHUB_REPOSITORY" = "biofotis/nbt-android-auto" ]; then
             {
               echo "Phone test build from \`$GITHUB_REF_NAME\` at \`${GITHUB_SHA::8}\`."
@@ -165,7 +165,7 @@ jobs:
             echo
             echo "Changes${previous:+ since $previous}:"
             echo
-            git log --no-merges --format="- [%h](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/%H) %s" $range
+            git log --no-merges --format="- [%h](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/%H) %s" "$range"
           } > "$RUNNER_TEMP/notes.md"
           gh release create "$tag" --target "$GITHUB_SHA" --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md" release/*
 
