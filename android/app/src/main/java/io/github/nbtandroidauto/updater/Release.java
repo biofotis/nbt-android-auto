@@ -17,7 +17,7 @@ import java.util.List;
 /** A release of this repository (public, no login): its Python zip (installer + payload), checked against the release's
  *  SHA256SUMS.txt. Every release so far is a pre-release, so pre-releases count unless switched off in the app. */
 final class Release {
-    static final String REPO = "JayJay3071/nbt-android-auto";
+    static final String REPO = "biofotis/nbt-android-auto";
 
     /** The Python installer zip: NBT-AndroidAuto-Python-<version>.zip (releases built on a PC) or
      *  NBT-AndroidAuto-Installer-<version>-python.zip (.github/workflows/build.yml) */

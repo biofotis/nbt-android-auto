@@ -164,12 +164,14 @@ What owners reported, as of 2026-12-12. Add yours in [Compatibility Reports](../
 **Updating:** run the new release's installer the same way. Your settings stay.
 
 **Updating from the phone, no laptop** (once this version is installed): install **NBT Updater** on an Android
-phone (`NbtUpdater.apk` from [Releases](../../releases)) and tap **Download latest** at home. In the car: Settings →
+phone (`NbtUpdater.apk` in the `NbtUpdater` artifact from the fork's [APK builds](https://github.com/biofotis/nbt-android-auto/actions/workflows/android.yml)).
+At home, tap **Other release…** and pick the branch build you want from the
+[fork's prereleases](https://github.com/biofotis/nbt-android-auto/releases). In the car: Settings →
 **Advanced** → **Install update from phone** → **Yes**, then plug the phone in. The app opens by itself and sends the
 release; iDrive shows the progress. It goes into the slot that isn't running, like the installer's default. When it
 says *Installed*, unplug the phone and choose **Reboot**. The version before stays in the other slot (Settings →
-About to go back). Android only, and only releases from this repository: the app downloads them from GitHub and
-checks them against the release's `SHA256SUMS.txt`.
+About to go back). The app verifies the downloaded ZIP against the release's `SHA256SUMS.txt`. If the new build
+doesn't have **Install update from phone**, switch back to the updater-capable slot before testing another build.
 
 **Removing:** click **Uninstall**, then restart the head unit.
 
