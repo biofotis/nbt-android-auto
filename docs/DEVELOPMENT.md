@@ -127,16 +127,16 @@ qcc -V4.4.2,gcc_ntox86 -O2 -Wall -Wextra src\hello_nbt.c -o hello_nbt
 
 ## Building on GitHub
 
-### Fork phone test releases
+### Fork builds with `qnx-open`
 
-On `biofotis/nbt-android-auto`, pushes to `fork/*` can publish a prerelease named after the branch and commit.
-It contains the Python installer ZIP and `SHA256SUMS.txt`; it does not replace a stable release.
+On `biofotis/nbt-android-auto`, pushes to `fork/*` cross-build the cluster and native service with the open QNX
+toolchain on Linux. Branches with the phone updater also cross-build its two head-unit programs. No repository
+variables or secrets are needed for these checks. To set up the toolchain locally, run `toolchain/setup.sh`.
 
-The build is off by default. Before enabling it, confirm permission to distribute the complete fork payload
+These checks do not produce an installer. The current iDrive plugin needs QNX interfaces that the old open
+sysroot does not provide (`spawn.h`, `sys/statvfs.h`, `sys/procfs.h`, and signal handling). Before publishing
+phone test releases, the complete payload needs a verified build and permission to distribute it from this fork
 (the [existing binary permission](../PERMISSION-valinet-binary-releases.txt) names JayJay3071).
-Set the two Actions secrets below using an authorized build archive. Do not include the car's `password.txt`
-or any private credentials in the archive; use only the redistributable NBT-AAD test identity for `pem/`.
-Then set the repository Actions variable `ENABLE_FORK_PRERELEASES` to `true` and push to a `fork/*` branch.
 
 ### Upstream build
 
