@@ -127,6 +127,19 @@ qcc -V4.4.2,gcc_ntox86 -O2 -Wall -Wextra src\hello_nbt.c -o hello_nbt
 
 ## Building on GitHub
 
+### Fork phone test releases
+
+On `biofotis/nbt-android-auto`, pushes to `fork/*` can publish a prerelease named after the branch and commit.
+It contains the Python installer ZIP and `SHA256SUMS.txt`; it does not replace a stable release.
+
+The build is off by default. Before enabling it, confirm permission to distribute the complete fork payload
+(the [existing binary permission](../PERMISSION-valinet-binary-releases.txt) names JayJay3071).
+Set the two Actions secrets below using an authorized build archive. Do not include the car's `password.txt`
+or any private credentials in the archive; use only the redistributable NBT-AAD test identity for `pem/`.
+Then set the repository Actions variable `ENABLE_FORK_PRERELEASES` to `true` and push to a `fork/*` branch.
+
+### Upstream build
+
 (In JayJay3071/nbt-android-auto the workflow only runs when started by hand, and the two secrets are not set there:
 its releases are built on the developer's PC. What follows describes valinet's fork, where it runs on each push.)
 
