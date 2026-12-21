@@ -40,7 +40,11 @@
 #include <sys/mman.h>
 #include <sys/procfs.h>
 #include <dirent.h>
+#ifdef NBT_OPEN_TOOLCHAIN
+#include "qnx_spawn_compat.h"
+#else
 #include <spawn.h>
+#endif
 #include <signal.h>
 #include <setjmp.h>
 #include <pthread.h>
