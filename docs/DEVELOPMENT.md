@@ -130,13 +130,15 @@ qcc -V4.4.2,gcc_ntox86 -O2 -Wall -Wextra src\hello_nbt.c -o hello_nbt
 ### Fork builds with `qnx-open`
 
 On `biofotis/nbt-android-auto`, pushes to `fork/*` cross-build the cluster and native service with the open QNX
-toolchain on Linux. Branches with the phone updater also cross-build its two head-unit programs. No repository
-variables or secrets are needed for these checks. To set up the toolchain locally, run `toolchain/setup.sh`.
+toolchain on Linux. Branches with the phone updater also cross-build its two head-unit programs. CI checks the
+iDrive plugin's syntax and QNX structure layouts too. No repository variables or secrets are needed for these
+checks. To set up the toolchain locally, run `toolchain/setup.sh`.
 
-These checks do not produce an installer. The current iDrive plugin needs QNX interfaces that the old open
-sysroot does not provide (`spawn.h`, `sys/statvfs.h`, `sys/procfs.h`, and signal handling). Before publishing
-phone test releases, the complete payload needs a verified build and permission to distribute it from this fork
-(the [existing binary permission](../PERMISSION-valinet-binary-releases.txt) names JayJay3071).
+The open plugin declarations for `spawn`, `statvfs`, `procfs` and signals cover only the fields used here.
+Their sizes, offsets and constants in `tests/qnx_open_abi.c` were checked against QNX SDP 6.5.0 x86; matching
+the declarations does not establish runtime compatibility. These checks do not produce an installer. Before
+publishing phone test releases, the complete payload needs a verified build and permission to distribute it from
+this fork (the [existing binary permission](../PERMISSION-valinet-binary-releases.txt) names JayJay3071).
 
 ### Upstream build
 
