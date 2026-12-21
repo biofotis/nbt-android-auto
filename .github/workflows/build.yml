@@ -62,6 +62,8 @@ jobs:
             knob=src/android_auto/knob
             phone=src/android_auto/phone
             out=build/open-check
+            "$target-gcc" -D_QNX_SOURCE -DNBT_OPEN_TOOLCHAIN -fsyntax-only tests/qnx_open_abi.c
+            "$target-g++" -D_QNX_SOURCE -DNBT_OPEN_TOOLCHAIN -fsyntax-only src/idrive/aa_entry_plugin.cpp
             "$target-g++" -O2 -D_QNX_SOURCE -I"$knob/ref" "$knob/nbt_cluster.cpp" \
               "$knob/ref/dsi_client.cpp" "$knob/ref/most/client.cpp" -lm -o "$out/nbt_cluster"
             "$target-gcc" -O2 -D_QNX_SOURCE src/android_auto/nbt_native_service.c -lqnxopen -o "$out/native_service"

@@ -5,6 +5,11 @@
 __BEGIN_DECLS
 typedef int sig_atomic_t;
 typedef struct { long __bits[2]; } sigset_t;
+struct sigaction {
+    void (*sa_handler)(int);
+    int sa_flags;
+    sigset_t sa_mask;
+};
 #define SIGHUP 1
 #define SIGINT 2
 #define SIGQUIT 3
@@ -53,6 +58,7 @@ int sigaddset(sigset_t *, int);
 int sigdelset(sigset_t *, int);
 int sigismember(const sigset_t *, int);
 int sigprocmask(int, const sigset_t *, sigset_t *);
+int sigaction(int, const struct sigaction *, struct sigaction *);
 int pthread_sigmask(int, const sigset_t *, sigset_t *);
 int pthread_kill(pthread_t, int);
 __END_DECLS
