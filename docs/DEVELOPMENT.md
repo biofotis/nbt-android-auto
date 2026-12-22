@@ -131,7 +131,7 @@ qcc -V4.4.2,gcc_ntox86 -O2 -Wall -Wextra src\hello_nbt.c -o hello_nbt
 
 On `biofotis/nbt-android-auto`, pushes to `fork/*` use `build_qnx.py` to build the complete package:
 cluster, service, phone (with update support), decoder, CarPlay, plugin (local link), and all other required
-outputs. The plugin links locally against libAppFramework.A and libCoreFramework.A from `.local/hmi-libs/`,
+outputs. CI checks the plugin syntax only; no secrets or `.local/` are needed. The toolchain must be set up with `toolchain/setup.sh`.
 PEM files from `.local/pem/` or an existing payload. CI checks the plugin's syntax only. No repository
 variables or secrets are needed for these builds; set up the toolchain locally with `toolchain/setup.sh`.
 
