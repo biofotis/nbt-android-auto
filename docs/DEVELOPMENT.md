@@ -129,21 +129,17 @@ qcc -V4.4.2,gcc_ntox86 -O2 -Wall -Wextra src\hello_nbt.c -o hello_nbt
 
 ### Fork builds with `qnx-open`
 
-On `biofotis/nbt-android-auto`, pushes to `fork/*` use `build_qnx.py` to build the complete package:
-cluster, service, phone (with update support), decoder, CarPlay, plugin (local link), and all other required
-outputs. CI checks the plugin syntax only; no secrets or `.local/` are needed. The toolchain must be set up with `toolchain/setup.sh`.
-PEM files from `.local/pem/` or an existing payload. CI checks the plugin's syntax only. No repository
-variables or secrets are needed for these builds; set up the toolchain locally with `toolchain/setup.sh`.
+On `biofotis/nbt-android-auto`, pushes to `fork/*` cross-build the cluster and native service with the open QNX
+toolchain on Linux. Branches with the phone updater also cross-build its two head-unit programs. CI checks the
+iDrive plugin's syntax and QNX structure layouts too. These checks do not need `VM_ARCHIVE_URL` or other secrets.
+To set up the toolchain locally, run `toolchain/setup.sh`.
 
 The open plugin declarations for `spawn`, `statvfs`, `procfs` and signals cover only the fields used here.
 Their sizes, offsets and constants in `tests/qnx_open_abi.c` were checked against QNX SDP 6.5.0 x86; matching
-the declarations does not establish runtime compatibility. Before publishing phone test releases, the complete
-payload needs a verified build and permission to distribute it from this fork (the [existing binary
-permission](../PERMISSION-valinet-binary-releases.txt) names JayJay3071).
-
-The workflow packages the build using `installer/make_payload.py` and publishes a prerelease artifact
-with `NBT-AndroidAuto-Installer-<version>-python.zip` and `SHA256SUMS.txt`. Verification steps include:
-checking the ZIP's manifest, comparing hashes with `SHA256SUMS.txt`, and testing on a bench or parked car.
+the declarations does not establish runtime compatibility. These checks do not link the plugin or produce an
+installer. Before publishing phone test releases, the complete payload needs a verified build and permission
+to distribute it from this fork (the [existing binary permission](../PERMISSION-valinet-binary-releases.txt)
+names JayJay3071).
 
 ### Upstream build
 
