@@ -14,7 +14,7 @@
 #
 # JayJay3071/nbt-android-auto (2026-12-08): manual runs only here. This repository has neither of the two secrets (its
 # releases are built on the developer's PC), so a run on each push would fail, and with the secrets it would publish
-# a release at every push to main. The biofotis fork cross-builds selected programs on Linux without secrets.
+# a release at every push to main. The biofotis fork runs open checks and can publish full Linux SDK builds.
 name: build
 
 on:
@@ -73,6 +73,103 @@ jobs:
             fi
             file "$out"/*
           BUILD
+
+  fork-sdk-build:
+    if: >-
+      github.repository == 'biofotis/nbt-android-auto' &&
+      github.event_name == 'push' &&
+      startsWith(github.ref, 'refs/heads/fork/') &&
+      vars.FORK_SDK_BUILD == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write   # optional fork prerelease
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Require phone updates
+        run: |
+          test -s src/android_auto/phone/phone_update.c || {
+            echo "::error::This branch is missing the phone-update feature. Merge it before building."
+            exit 1
+          }
+
+      - name: Install Linux SDK host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libc6-i386 lib32stdc++6 p7zip-full yasm
+
+      - name: Prepare Linux QNX SDK and HMI libraries
+        env:
+          SDK_ARCHIVE_URL: ${{ secrets.LINUX_QNX_SDK_ARCHIVE_URL }}
+          SDK_ARCHIVE_PASSWORD: ${{ secrets.LINUX_QNX_SDK_ARCHIVE_PASSWORD }}
+        run: |
+          if [ -z "$SDK_ARCHIVE_URL" ] || [ -z "$SDK_ARCHIVE_PASSWORD" ]; then
+            echo "::error::Set LINUX_QNX_SDK_ARCHIVE_URL and LINUX_QNX_SDK_ARCHIVE_PASSWORD for the fork SDK build."
+            exit 1
+          fi
+          umask 077
+          archive=$(mktemp "$RUNNER_TEMP/qnx-sdk.XXXXXX")
+          trap 'rm -f -- "$archive"' EXIT
+          mkdir -p local
+          curl --proto '=https' --proto-redir '=https' -fsSL -o "$archive" "$SDK_ARCHIVE_URL"
+          7z x -t7z -bso0 -bsp0 -p"$SDK_ARCHIVE_PASSWORD" -olocal "$archive"
+          for input in QNX650/host/linux/x86/usr/bin/qcc qnxconfig/license \
+            hmi-libs/libAppFramework.A.so hmi-libs/libCoreFramework.A.so; do
+            if [ ! -e "local/$input" ]; then
+              echo "::error::Missing SDK build input: local/$input"
+              exit 1
+            fi
+          done
+
+      - name: Compile and check all SDK outputs
+        env:
+          PYTHONPATH: scripts
+          PUBLISH: ${{ vars.FORK_SDK_PUBLISH }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import tarfile
+
+          import build_all
+
+          build_all.fetch_nbt_aad(build_all.NBT_AAD)
+          # Linux qcc can reuse temporary object names when linking multiple programs in parallel.
+          out = build_all.build(compare=None, jobs=1)
+          required = set(build_all.PROGRAMS) | {"nbt_hmi_peek"}
+          programs = out / "programs"
+          missing = sorted(name for name in required
+                           if not (programs / name).is_file() or not (programs / name).stat().st_size)
+          if missing:
+              raise SystemExit("Required build outputs missing or empty: " + ", ".join(missing))
+          print(f"Verified {len(required)} QNX program outputs")
+
+          if os.environ["PUBLISH"] == "true":
+              archive = Path(os.environ["RUNNER_TEMP"]) / "nbt-android-auto-qnx-binaries.tar.gz"
+              with tarfile.open(archive, "w:gz") as bundle:
+                  for name in sorted(required):
+                      bundle.add(programs / name, arcname=f"programs/{name}", recursive=False)
+                  for name in ("NOTICE.md", "LICENSE-GPL-3.0.txt", "LICENSE-PolyForm-Noncommercial-1.0.0.md"):
+                      bundle.add(name, recursive=False)
+          PY
+
+      - name: Publish fork SDK binaries
+        if: vars.FORK_SDK_PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="fork-sdk-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${GITHUB_SHA::8}"
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          source_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_SHA"
+          cd "$RUNNER_TEMP"
+          sha256sum nbt-android-auto-qnx-binaries.tar.gz > SHA256SUMS.txt
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --latest=false --title "$tag" \
+            --notes "Raw QNX SDK build outputs, not an installer. [Source]($source_url) · [Build run]($run_url)." \
+            nbt-android-auto-qnx-binaries.tar.gz SHA256SUMS.txt
 
   build:
     if: github.repository != 'biofotis/nbt-android-auto' && github.event_name == 'workflow_dispatch'
