@@ -3,18 +3,6 @@
 # "Building on GitHub"). On the default branch it also publishes a release: the Windows installer (.exe, double-click)
 # and the Python installer with its payload (ZIP), no sources (GitHub adds its source archives itself), described by the
 # commits since the previous release.
-#
-# Everything build_all.py needs in local/ comes from one encrypted archive, local.7z: the same files as on a PC
-# (QNX650/, qnxconfig/, hmi-libs/, pem/, password.txt). Two secrets (Settings > Secrets and variables > Actions >
-# Secrets):
-#   VM_ARCHIVE_URL         where local.7z is downloaded from (the name is from when it held a VM disk)
-#   RES_7Z_PASSWORD        its password
-#
-# No pull_request trigger, so code from other people's pull requests never gets the secrets.
-#
-# JayJay3071/nbt-android-auto (2026-12-08): manual runs only here. This repository has neither of the two secrets (its
-# releases are built on the developer's PC), so a run on each push would fail, and with the secrets it would publish
-# a release at every push to main. The biofotis fork cross-builds selected programs on Linux without secrets.
 name: build
 
 on:
@@ -35,15 +23,12 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
 
       - name: Build full package via build_qnx.py
         env:
           PIP_PROGRESS_BAR: off
         run: |
           python scripts/build_qnx.py --compare installer/payload || { echo "The build failed"; exit 1; }
-          # Verify required outputs (decoder, CarPlay) are present or skipped with explanation
           for p in nbt_decoder nbt_carplay libNbtAndroidAutoMain.so; do
             [ -f "build/qnx-build-*/programs/$p" ] || echo "$p not built"
           done
@@ -61,10 +46,3 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 60
-    permissions:
-      contents: write   # the release
-    defaults:
-      run:
-        shell: bash
-    env:
-      VM_ARCHIVE_URL: ${{ secrets.VM_ARCHIVE_URL }}
