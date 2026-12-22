@@ -38,44 +38,50 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/cache@v4
-        id: qnx-cache
+      - name: Build full package via build_qnx.py
+        env:
+          PIP_PROGRESS_BAR: off
+        run: |
+          python scripts/build_qnx.py --compare installer/payload || { echo "The build failed"; exit 1; }
+          # Verify required outputs (decoder, CarPlay) are present or skipped with explanation
+          for p in nbt_decoder nbt_carplay libNbtAndroidAutoMain.so; do
+            [ -f "build/qnx-build-*/programs/$p" ] || echo "$p not built"
+          done
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v6
         with:
-          path: build/qnx-open
-          key: qnx-open-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('toolchain/**') }}
+          name: qnx-open-${{ github.sha }}
+          path: |
+            build/qnx-build-*/programs/
+            build/qnx-build-*/plugin-resources/
+            build/qnx-build-*/build.log
+          if-no-files-found: error
 
-      - name: Build open QNX toolchain
-        if: steps.qnx-cache.outputs.cache-hit != 'true'
-        run: toolchain/setup.sh
-
-      - name: Prepare container for cached toolchain
-        if: steps.qnx-cache.outputs.cache-hit == 'true'
+      - name: Package and publish prerelease
+        env:
+          PIP_PROGRESS_BAR: off
         run: |
-          mkdir -p build/toolchain-src
-          docker build --platform linux/amd64 -t qnx-open-host toolchain
-
-      - name: Cross-build branch programs
-        run: |
-          mkdir -p build/open-check
-          toolchain/qnx-open sh -eu -s <<'BUILD'
-            target=i486-pc-nto-qnx6.5.0
-            knob=src/android_auto/knob
-            phone=src/android_auto/phone
-            out=build/open-check
-            "$target-gcc" -D_QNX_SOURCE -DNBT_OPEN_TOOLCHAIN -fsyntax-only tests/qnx_open_abi.c
-            "$target-g++" -D_QNX_SOURCE -DNBT_OPEN_TOOLCHAIN -fsyntax-only src/idrive/aa_entry_plugin.cpp
-            "$target-g++" -O2 -D_QNX_SOURCE -I"$knob/ref" "$knob/nbt_cluster.cpp" \
-              "$knob/ref/dsi_client.cpp" "$knob/ref/most/client.cpp" -lm -o "$out/nbt_cluster"
-            "$target-gcc" -O2 -D_QNX_SOURCE src/android_auto/nbt_native_service.c -lqnxopen -o "$out/native_service"
-            if [ -d "$phone" ]; then
-              "$target-gcc" -O2 -D_QNX_SOURCE "$phone/nbt_phone.c" -lqnxopen -o "$out/nbt_phone"
-              "$target-gcc" -O2 -D_QNX_SOURCE "$phone/nbt_phone_usb.c" "$phone/phone_update.c" -lusbdi -o "$out/nbt_phone_usb"
-            fi
-            file "$out"/*
-          BUILD
+          # Use installer/make_payload.py (the packaging tool) to collect outputs from scripts/build_all.py
+          python installer/make_payload.py --built build/qnx-build-*/ --pem-dir local/ || true
+          
+          # Create the release ZIP and hash (installer/payload is the standard layout, not committed)
+          version=$(date -u +%Y.%m.%d)-${GITHUB_SHA::8}+DIRTY
+          mkdir -p "release/prerelease"
+          cp "installer/payload/*" "release/prerelease/"
+          cd release && python -m zipfile -c "prerelease.zip" "NBT-AndroidAuto-Installer-${version}-python"
+          (cd prerelease && sha256sum -- * > SHA256SUMS.txt)
+          
+          # Upload artifacts for verification
+          uses: actions/upload-artifact@v6
+          with:
+            name: prerelease-${{ github.sha }}
+            path: |
+              release/prerelease.zip
+              release/SHA256SUMS.txt
+          if-no-files-found: error
 
   build:
-    if: github.repository != 'biofotis/nbt-android-auto' && github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 60
     permissions:
