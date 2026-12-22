@@ -24,6 +24,7 @@
 #include "cluster_arrows.hpp"
 #include "cluster_detect.hpp"
 #include "cluster_hud.hpp"
+#include "cluster_song.hpp"
 #include <ctype.h>
 #include <math.h>
 #include <pthread.h>
@@ -645,6 +646,34 @@ bool sessionFresh() {
     struct stat st;
     return stat(kAaState, &st) == 0 && time(0) - st.st_mtime <= 5 && aaRunning();
 }
+
+// ---- the song line (cluster_song.hpp; Advanced "Show song in cluster / HUD", package file cluster-song) ---------------
+const char* const kSongFlag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster-song";
+std::string readSmall(const char* path) {
+    std::string s;
+    if (FILE* f = fopen(path, "r")) { char b[512]; const size_t n = fread(b, 1, sizeof(b), f); fclose(f); s.assign(b, n); }
+    return s;
+}
+// the phone plays (its media state 2) and its sound is the car's main source; the track from CarPlay's or Android Auto's file
+bool songPlaying() {
+    return atoi(readSmall("/fs/ram3/nbt-aa-media").c_str()) == 2 &&
+           csong::phoneIsSource(readSmall("/fs/ram3/nbt-aa-source"), readSmall("/fs/ram3/nbt-aa-auxsource"));
+}
+csong::Track songTrack() {
+    const bool carplay = readSmall(kAaState).find("kind=carplay") != std::string::npos;
+    return csong::parse(readSmall(carplay ? "/fs/ram3/nbt-cp-nowplaying" : "/fs/ram3/nbt-aa-nowplaying"));
+}
+// the layout's top line: its area and field, its width; F15 HUD texts go as UTF-16 (hudText)
+struct SongLine { unsigned area, field; int cols; bool utf16; };
+void songText(const SongLine& l, const std::string& utf8) {
+    if (l.utf16) hudText(l.field, utf8);
+    else streetText(l.field, ctext::coded(ctext::fitWidth(ctext::codePoints(utf8), l.cols, l.cols - 1)));
+}
+void songHide(const SongLine& l) {
+    if (l.utf16) hudText(l.field, ""); else text(l.field, "");
+    visible(l.field, false); visible(l.area, false);
+}
+
 std::string unitText(int u) {
     switch (u) { case 1: return "m"; case 2: case 3: return "km"; case 4: case 5: return "mi"; case 6: return "ft"; case 7: return "yd"; default: return ""; }
 }
@@ -1046,6 +1075,12 @@ int main(int argc, char** argv) {
     const ClusterLayout& layout = forceCluster == 3 ? kF15Hud : k6wa;
     if (forceCluster == 3) g_hud = false;
     if (g_6wa) printf("[cluster] 6WA HUD mirror %s (scale %.2f, centre %.0f,%.0f)\n", g_hud ? "on" : "off", g_hudScale, g_hudCx, g_hudCy);
+    // the song line's place: the 6WB's street field, the F15 HUD's top line, the 6WA HUD's top line; a 6WA without the
+    // HUD has no text line for it
+    SongLine songLine = { 0, 0, 15, false };
+    if (!g_6wa) { songLine.area = kArea; songLine.field = kStreet; }
+    else if (layout.street) { songLine.area = layout.area; songLine.field = layout.street; songLine.cols = 24; songLine.utf16 = true; }
+    else if (g_hud) { songLine.area = layout.area; songLine.field = k6waHudStreet; songLine.cols = k6waHudCols; }
     if (doBench) { bench(); fflush(stdout); _exit(0); }
     if (doBench2) { bench2(); fflush(stdout); _exit(0); }
     if (doMapDemo) { mapDemo(seconds ? seconds : 40, mapInst); fflush(stdout); _exit(0); }
@@ -1115,6 +1150,10 @@ int main(int argc, char** argv) {
     // the texts go again every k6waRefreshMs, whether or not they changed (double-buffered, no flicker).
     const long long k6waRefreshMs = 5000;
     long long lastRefresh = 0;
+    csong::Line song;
+    csong::Track songNow;
+    int songShown = csong::Line::kNone;
+    long long nextSongRead = 0;
     while (!g_stop && (!seconds || nowMs() - t0 < seconds * 1000LL)) {
         const long long t = nowMs();
         Nav n;
@@ -1332,6 +1371,33 @@ int main(int argc, char** argv) {
             } else printf("[cluster] handing the cluster to the iDrive navigation\n");
             shown = false;
         }
+        // the song line: read once a second while no guidance (ours or iDrive's) has the line; a guidance takes it over
+        // without a blank (its own texts are there), and the track shows again once the line is free
+        if (songLine.field && !demo) {
+            if (shown || bmw) {
+                if (songShown) { printf("[cluster] song line: the guidance takes the line\n"); song.forget(); songShown = 0; }
+            } else {
+                if (t >= nextSongRead) {
+                    nextSongRead = t + 1000;
+                    if (access(kSongFlag, F_OK) != 0) song.stop();
+                    else {
+                        const csong::Track tr = songTrack();
+                        if (song.update(tr, aaRunning() && songPlaying(), t)) {
+                            songNow = tr;
+                            printf("[cluster] song line: %s / %s\n", tr.title.c_str(), tr.artist.c_str());
+                        }
+                    }
+                }
+                const int what = song.what(t);
+                if (what != songShown) {
+                    if (what) {
+                        if (!songShown) { visible(songLine.area, true); visible(songLine.field, true); }
+                        songText(songLine, what == csong::Line::kTitle ? songNow.title : songNow.artist);
+                    } else songHide(songLine);
+                    songShown = what;
+                }
+            }
+        }
         // on-board computer: every 2 s like iDrive's navigation; its own route keeps its own values
         static long long etaAt = 0;
         const bool eta = want && n.destM >= 0 && n.destM < 20000000 && n.etaS >= 0 && g_carMin >= 0 && !g_noEta;
@@ -1356,6 +1422,7 @@ int main(int argc, char** argv) {
         usleep(300000);
     }
     if (g_etaOn && !(nowMs() < g_bmwUntil)) clearEta();
+    if (songShown && !shown && !(nowMs() < g_bmwUntil)) songHide(songLine);
     printf("[cluster] end\n");
     fflush(stdout);
     _exit(0);
