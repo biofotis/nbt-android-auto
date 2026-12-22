@@ -1,4 +1,4 @@
-# One job on a GitHub-hosted Windows runner, as on a PC: builds every program of the package on each push with
+# The Windows job builds every program of the package with
 # scripts/build_all.py (the QNX SDP 6.5.0 Windows toolchain) and uploads them as an artifact (docs/DEVELOPMENT.md,
 # "Building on GitHub"). On the default branch it also publishes a release: the Windows installer (.exe, double-click)
 # and the Python installer with its payload (ZIP), no sources (GitHub adds its source archives itself), described by the
@@ -14,23 +14,169 @@
 #
 # JayJay3071/nbt-android-auto (2026-12-08): manual runs only here. This repository has neither of the two secrets (its
 # releases are built on the developer's PC), so a run on each push would fail, and with the secrets it would publish
-# a release at every push to main. In valinet's fork, where this workflow comes from, it runs on each push.
+# a release at every push to main. The biofotis fork runs open checks and can publish full Linux SDK builds.
 name: build
 
 on:
+  push:
+    branches: ['fork/**']
   workflow_dispatch:
 
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 
-permissions:
-  contents: write   # the release
-
 jobs:
+  open-build:
+    if: github.repository == 'biofotis/nbt-android-auto' && startsWith(github.ref, 'refs/heads/fork/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/cache@v4
+        id: qnx-cache
+        with:
+          path: build/qnx-open
+          key: qnx-open-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('toolchain/**') }}
+
+      - name: Build open QNX toolchain
+        if: steps.qnx-cache.outputs.cache-hit != 'true'
+        run: toolchain/setup.sh
+
+      - name: Prepare container for cached toolchain
+        if: steps.qnx-cache.outputs.cache-hit == 'true'
+        run: |
+          mkdir -p build/toolchain-src
+          docker build --platform linux/amd64 -t qnx-open-host toolchain
+
+      - name: Cross-build branch programs
+        run: |
+          mkdir -p build/open-check
+          toolchain/qnx-open sh -eu -s <<'BUILD'
+            target=i486-pc-nto-qnx6.5.0
+            knob=src/android_auto/knob
+            phone=src/android_auto/phone
+            out=build/open-check
+            "$target-gcc" -D_QNX_SOURCE -DNBT_OPEN_TOOLCHAIN -fsyntax-only tests/qnx_open_abi.c
+            "$target-g++" -D_QNX_SOURCE -DNBT_OPEN_TOOLCHAIN -fsyntax-only src/idrive/aa_entry_plugin.cpp
+            "$target-g++" -O2 -D_QNX_SOURCE -I"$knob/ref" "$knob/nbt_cluster.cpp" \
+              "$knob/ref/dsi_client.cpp" "$knob/ref/most/client.cpp" -lm -o "$out/nbt_cluster"
+            "$target-gcc" -O2 -D_QNX_SOURCE src/android_auto/nbt_native_service.c -lqnxopen -o "$out/native_service"
+            if [ -d "$phone" ]; then
+              "$target-gcc" -O2 -D_QNX_SOURCE "$phone/nbt_phone.c" -lqnxopen -o "$out/nbt_phone"
+              "$target-gcc" -O2 -D_QNX_SOURCE "$phone/nbt_phone_usb.c" "$phone/phone_update.c" -lusbdi -o "$out/nbt_phone_usb"
+            fi
+            file "$out"/*
+          BUILD
+
+  fork-sdk-build:
+    if: >-
+      github.repository == 'biofotis/nbt-android-auto' &&
+      github.event_name == 'push' &&
+      startsWith(github.ref, 'refs/heads/fork/') &&
+      vars.FORK_SDK_BUILD == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write   # optional fork prerelease
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Require phone updates
+        run: |
+          test -s src/android_auto/phone/phone_update.c || {
+            echo "::error::This branch is missing the phone-update feature. Merge it before building."
+            exit 1
+          }
+
+      - name: Install Linux SDK host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libc6-i386 lib32stdc++6 p7zip-full yasm
+
+      - name: Prepare Linux QNX SDK and HMI libraries
+        env:
+          SDK_ARCHIVE_URL: ${{ secrets.LINUX_QNX_SDK_ARCHIVE_URL }}
+          SDK_ARCHIVE_PASSWORD: ${{ secrets.LINUX_QNX_SDK_ARCHIVE_PASSWORD }}
+        run: |
+          if [ -z "$SDK_ARCHIVE_URL" ] || [ -z "$SDK_ARCHIVE_PASSWORD" ]; then
+            echo "::error::Set LINUX_QNX_SDK_ARCHIVE_URL and LINUX_QNX_SDK_ARCHIVE_PASSWORD for the fork SDK build."
+            exit 1
+          fi
+          umask 077
+          archive=$(mktemp "$RUNNER_TEMP/qnx-sdk.XXXXXX")
+          trap 'rm -f -- "$archive"' EXIT
+          mkdir -p local
+          curl --proto '=https' --proto-redir '=https' -fsSL -o "$archive" "$SDK_ARCHIVE_URL"
+          7z x -t7z -bso0 -bsp0 -p"$SDK_ARCHIVE_PASSWORD" -olocal "$archive"
+          for input in QNX650/host/linux/x86/usr/bin/qcc qnxconfig/license \
+            hmi-libs/libAppFramework.A.so hmi-libs/libCoreFramework.A.so; do
+            if [ ! -e "local/$input" ]; then
+              echo "::error::Missing SDK build input: local/$input"
+              exit 1
+            fi
+          done
+
+      - name: Compile and check all SDK outputs
+        env:
+          PYTHONPATH: scripts
+          PUBLISH: ${{ vars.FORK_SDK_PUBLISH }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import tarfile
+
+          import build_all
+
+          build_all.fetch_nbt_aad(build_all.NBT_AAD)
+          # Linux qcc can reuse temporary object names when linking multiple programs in parallel.
+          out = build_all.build(compare=None, jobs=1)
+          required = set(build_all.PROGRAMS) | {"nbt_hmi_peek"}
+          programs = out / "programs"
+          missing = sorted(name for name in required
+                           if not (programs / name).is_file() or not (programs / name).stat().st_size)
+          if missing:
+              raise SystemExit("Required build outputs missing or empty: " + ", ".join(missing))
+          print(f"Verified {len(required)} QNX program outputs")
+
+          if os.environ["PUBLISH"] == "true":
+              archive = Path(os.environ["RUNNER_TEMP"]) / "nbt-android-auto-qnx-binaries.tar.gz"
+              with tarfile.open(archive, "w:gz") as bundle:
+                  for name in sorted(required):
+                      bundle.add(programs / name, arcname=f"programs/{name}", recursive=False)
+                  for name in ("NOTICE.md", "LICENSE-GPL-3.0.txt", "LICENSE-PolyForm-Noncommercial-1.0.0.md"):
+                      bundle.add(name, recursive=False)
+          PY
+
+      - name: Publish fork SDK binaries
+        if: vars.FORK_SDK_PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="fork-sdk-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${GITHUB_SHA::8}"
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          source_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_SHA"
+          cd "$RUNNER_TEMP"
+          sha256sum nbt-android-auto-qnx-binaries.tar.gz > SHA256SUMS.txt
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --latest=false --title "$tag" \
+            --notes "Raw QNX SDK build outputs, not an installer. [Source]($source_url) · [Build run]($run_url)." \
+            nbt-android-auto-qnx-binaries.tar.gz SHA256SUMS.txt
+
   build:
+    if: github.repository != 'biofotis/nbt-android-auto' && github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 60
+    permissions:
+      contents: write   # the release
     defaults:
       run:
         shell: bash
@@ -40,6 +186,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0   # the release notes: the commits since the previous release
+          persist-credentials: false
 
       - uses: actions/setup-python@v6
         with:
@@ -128,7 +275,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           tag="v$VERSION"
-          (cd release && sha256sum * > SHA256SUMS.txt)
+          (cd release && sha256sum -- * > SHA256SUMS.txt)
           # description: every commit since the previous release of this workflow (its tag), else since the push before
           previous=$(gh release list --limit 50 --json tagName --jq '.[].tagName' | grep -E '^v[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]+(-[0-9a-f]{8})?$' | head -n 1 || true)
           if [ -n "$previous" ] && git rev-parse -q --verify "refs/tags/$previous" >/dev/null; then
@@ -145,7 +292,7 @@ jobs:
             echo
             echo "Changes${previous:+ since $previous}:"
             echo
-            git log --no-merges --format="- [%h](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/%H) %s" $range
+            git log --no-merges --format="- [%h](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/%H) %s" "$range"
           } > "$RUNNER_TEMP/notes.md"
           gh release create "$tag" --target "$GITHUB_SHA" --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md" release/*
 
