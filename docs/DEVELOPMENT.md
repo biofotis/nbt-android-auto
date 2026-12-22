@@ -127,6 +127,21 @@ qcc -V4.4.2,gcc_ntox86 -O2 -Wall -Wextra src\hello_nbt.c -o hello_nbt
 
 ## Building on GitHub
 
+### Fork builds with `qnx-open`
+
+On `biofotis/nbt-android-auto`, pushes to `fork/*` cross-build the cluster and native service with the open QNX
+toolchain on Linux. Branches with the phone updater also cross-build its two head-unit programs. CI checks the
+iDrive plugin's syntax and QNX structure layouts too. No repository variables or secrets are needed for these
+checks. To set up the toolchain locally, run `toolchain/setup.sh`.
+
+The open plugin declarations for `spawn`, `statvfs`, `procfs` and signals cover only the fields used here.
+Their sizes, offsets and constants in `tests/qnx_open_abi.c` were checked against QNX SDP 6.5.0 x86; matching
+the declarations does not establish runtime compatibility. These checks do not produce an installer. Before
+publishing phone test releases, the complete payload needs a verified build and permission to distribute it from
+this fork (the [existing binary permission](../PERMISSION-valinet-binary-releases.txt) names JayJay3071).
+
+### Upstream build
+
 (In JayJay3071/nbt-android-auto the workflow only runs when started by hand, and the two secrets are not set there:
 its releases are built on the developer's PC. What follows describes valinet's fork, where it runs on each push.)
 
