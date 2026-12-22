@@ -58,29 +58,6 @@ jobs:
             build/qnx-build-*/build.log
           if-no-files-found: error
 
-      - name: Package and publish prerelease
-        env:
-          PIP_PROGRESS_BAR: off
-        run: |
-          # Use installer/make_payload.py to create the payload (HMI libraries from .local/, PEMs from installer/payload/rt/)
-          python installer/make_payload.py --built build/qnx-build-*/ --pem-dir installer/payload/rt || true
-          
-          # Create the release ZIP and hash (installer/payload is the standard layout, not committed)
-          version=$(date -u +%Y.%m.%d)-${GITHUB_SHA::8}+DIRTY
-          mkdir -p "release/prerelease"
-          cp "installer/payload/*" "release/prerelease/"
-          cd release && python -m zipfile -c "prerelease.zip" "NBT-AndroidAuto-Installer-${version}-python"
-          (cd prerelease && sha256sum -- * > SHA256SUMS.txt)
-          
-          # Upload artifacts for verification
-          uses: actions/upload-artifact@v6
-          with:
-            name: prerelease-${{ github.sha }}
-            path: |
-              release/prerelease.zip
-              release/SHA256SUMS.txt
-          if-no-files-found: error
-
   build:
     runs-on: windows-latest
     timeout-minutes: 60
