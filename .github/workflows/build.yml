@@ -46,3 +46,10 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 60
+    permissions:
+      contents: write   # the release
+    defaults:
+      run:
+        shell: bash
+    env:
+      VM_ARCHIVE_URL: ${{ secrets.VM_ARCHIVE_URL }}
